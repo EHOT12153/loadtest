@@ -1,0 +1,43 @@
+pipeline {
+    agent any
+    options { timestamps() }
+
+    parameters {
+        string(name: 'SOURCE_BUILD', defaultValue: '',
+               description: 'Номер билда джоба loadtest-jmeter, из которого забирать артефакты')
+    }
+
+    environment {
+        PYTHON_EXE = 'C:\\Users\\EHOT\\AppData\\Local\\Programs\\Python\\Python313\\python.exe'
+        LLM_SCRIPT = 'D:\\other\\LLMdata\\llm_report.py'
+    }
+
+    stages {
+        stage('Fetch artifacts') {
+            steps {
+                // Копируем reports/** из указанного билда джоба loadtest-jmeter
+                copyArtifacts projectName: 'loadtest-jmeter',
+                              selector: specific("${SOURCE_BUILD}"),
+                              filter: 'reports/**',
+                              target: 'input',
+                              flatten: false
+            }
+        }
+
+        stage('Run LLM analysis') {
+            steps {
+                // Минимальный вызов скрипта, ты внутри llm_report.py сам читаешь JTL
+                bat """
+                    "%PYTHON_EXE%" "%LLM_SCRIPT%"
+                """
+            }
+        }
+
+        stage('Archive LLM report') {
+            steps {
+                // Предполагаем, что скрипт кладёт результат сюда, поправим при необходимости
+                archiveArtifacts artifacts: 'llm_report/**', fingerprint: true, onlyIfSuccessful: false
+            }
+        }
+    }
+}

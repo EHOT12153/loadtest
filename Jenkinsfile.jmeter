@@ -1,0 +1,70 @@
+pipeline {
+    agent any
+    options { timestamps() }
+
+    parameters {
+        string(name: 'TARGET_HOST', defaultValue: 'http://192.168.120.50:8080',
+               description: 'Базовый URL тестируемого сервиса')
+        string(name: 'THREADS', defaultValue: '10',
+               description: 'Количество виртуальных пользователей')
+        string(name: 'DURATION', defaultValue: '60',
+               description: 'Длительность теста в секундах (если используешь в JMX)')
+    }
+
+    environment {
+        // ПРАВЬ на свой реальный путь к JMeter
+        JMETER_HOME = 'C:\\apache-jmeter-5.6.3'
+        JMX_FILE    = 'Test2.jmx'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                git branch: 'main',
+                    url: 'https://github.com/EHOT12153/loadtest.git'
+            }
+        }
+
+        stage('Run JMeter') {
+            steps {
+                bat """
+                    mkdir reports 2>nul
+                    "%JMETER_HOME%\\bin\\jmeter.bat" ^
+                      -n ^
+                      -t "%JMX_FILE%" ^
+                      -JTARGET_HOST=%TARGET_HOST% ^
+                      -JTHREADS=%THREADS% ^
+                      -JDURATION=%DURATION% ^
+                      -l "reports\\results.jtl" ^
+                      -e ^
+                      -o "reports\\html"
+                """
+            }
+        }
+
+        stage('Publish reports') {
+            steps {
+                archiveArtifacts artifacts: 'reports/**', fingerprint: true
+
+                publishHTML(target: [
+                    reportName: 'JMeter HTML Report',
+                    reportDir:  'reports/html',
+                    reportFiles: 'index.html',
+                    keepAll: true,
+                    alwaysLinkToLastBuild: true,
+                    allowMissing: true
+                ])
+            }
+        }
+    }
+
+    post {
+        success {
+            // Автоматически дергаем LLM-отчёт
+            build job: 'loadtest-llm-report',
+                  parameters: [string(name: 'SOURCE_BUILD',
+                                      value: currentBuild.number.toString())],
+                  wait: false
+        }
+    }
+}
